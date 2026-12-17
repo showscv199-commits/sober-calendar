@@ -522,6 +522,45 @@
       display: block;
     }
 
+    .backup-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 10px 14px;
+    }
+
+    .backup-info {
+      font-size: 12px;
+      color: var(--text-muted);
+    }
+
+    .backup-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .backup-btn {
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--text);
+      border-radius: 9px;
+      padding: 7px 11px;
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .backup-btn:active {
+      transform: scale(0.96);
+    }
+
     .install-banner {
       display: none;
       align-items: center;
@@ -672,6 +711,15 @@
             maxlength="60"
           />
         </div>
+      </div>
+    </div>
+
+    <div class="backup-bar">
+      <span class="backup-info" id="backup-status">기록을 파일로 백업하거나 복원할 수 있어요</span>
+      <div class="backup-actions">
+        <button class="backup-btn" id="btn-export" type="button">백업 저장</button>
+        <button class="backup-btn" id="btn-import" type="button">불러오기</button>
+        <input id="file-import" type="file" accept=".json,application/json" style="display:none" />
       </div>
     </div>
   </div>
@@ -953,6 +1001,77 @@
     });
 
     renderAll();
+
+    const backupStatus = document.getElementById("backup-status");
+    const btnExport = document.getElementById("btn-export");
+    const btnImport = document.getElementById("btn-import");
+    const fileImport = document.getElementById("file-import");
+
+    btnExport.addEventListener("click", () => {
+      const records = {};
+      let count = 0;
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (k && k.startsWith(KEY_PREFIX)) {
+          try {
+            records[k.slice(KEY_PREFIX.length)] = JSON.parse(localStorage.getItem(k));
+            count++;
+          } catch {}
+        }
+      }
+      if (count === 0) {
+        backupStatus.textContent = "저장할 기록이 아직 없어요";
+        return;
+      }
+      const payload = {
+        app: "sober-calendar",
+        version: 1,
+        exportedAt: new Date().toISOString(),
+        records
+      };
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `금주캘린더-백업-${todayKey}.json`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      backupStatus.textContent = `${count}일치 기록을 백업 파일로 저장했어요`;
+    });
+
+    btnImport.addEventListener("click", () => {
+      fileImport.value = "";
+      fileImport.click();
+    });
+
+    fileImport.addEventListener("change", async (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      try {
+        const text = await file.text();
+        const data = JSON.parse(text);
+        const records = data?.records;
+        if (!records || typeof records !== "object") {
+          backupStatus.textContent = "올바른 백업 파일이 아니에요";
+          return;
+        }
+        let restored = 0;
+        for (const [dateKey, rec] of Object.entries(records)) {
+          if (/^\d{4}-\d{2}-\d{2}$/.test(dateKey) && rec && (rec.status === "x" || rec.status === "o")) {
+            saveRecord(dateKey, rec);
+            restored++;
+          }
+        }
+        renderAll();
+        backupStatus.textContent = restored > 0
+          ? `${restored}일치 기록을 불러왔어요!`
+          : "불러올 수 있는 기록이 없어요";
+      } catch {
+        backupStatus.textContent = "파일을 읽지 못했어요";
+      }
+    });
 
     if ("serviceWorker" in navigator) {
       navigator.serviceWorker.register("sw.js").catch(() => {});
